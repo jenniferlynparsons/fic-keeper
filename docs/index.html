@@ -10,14 +10,16 @@
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
 <style>
   :root {
-    --ink: #1E1B4B;
-    --ink-soft: #4A4680;
-    --paper: #F6F2FF;
+    --ink: #13274A;
+    --ink-soft: #3F5170;
+    --paper: #F7F9FC;
     --card: #FFFFFF;
-    --pink: #E0207F;
-    --pink-dark: #B8146A;
-    --sun: #FFD43B;
-    --line: #DCD3F5;
+    --blue: #1F5FAD;
+    --blue-dark: #174A88;
+    --brown: #7A4A2A;
+    --tan: #E8D3B9;
+    --walnut: #4A3426;
+    --line: #D3DDEA;
     --eink: #F1F0EA;
     --eink-ink: #2B2B2B;
     --display: "Bricolage Grotesque", "Trebuchet MS", sans-serif;
@@ -33,16 +35,16 @@
     font-size: 1.125rem;
     line-height: 1.6;
   }
-  a { color: var(--pink-dark); text-underline-offset: 0.18em; }
+  a { color: var(--blue); text-underline-offset: 0.18em; }
   a:hover { color: var(--ink); }
-  :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; border-radius: 4px; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
   .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
   .prose { max-width: 38rem; }
 
   /* top bar */
   .top { display: flex; align-items: center; justify-content: space-between; padding-top: 1.25rem; padding-bottom: 1.25rem; gap: 1rem; }
   .mark { font-family: var(--display); font-weight: 800; font-size: 1.4rem; color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
-  .mark span { display: inline-block; background: var(--sun); padding: 0 0.3em; border-radius: 0.3em; transform: rotate(-2deg); margin-left: 0.15em; }
+  .mark span { display: inline-block; background: var(--tan); padding: 0 0.3em; border-radius: 0.3em; transform: rotate(-2deg); margin-left: 0.15em; }
   .top { flex-wrap: wrap; }
   .mark, .top nav a { white-space: nowrap; }
   .top nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; font-size: 1rem; }
@@ -56,12 +58,12 @@
   .tags { margin: 1.5rem 0 0; font-size: 1rem; max-width: 34rem; }
   .tags dt { font-weight: 700; display: inline; }
   .tags dd { display: inline; margin: 0; }
-  .tags a { color: var(--ink); text-decoration: none; border-bottom: 2px dotted var(--pink); }
-  .tags a:hover { background: var(--sun); }
+  .tags a { color: var(--ink); text-decoration: none; border-bottom: 2px dotted var(--brown); }
+  .tags a:hover { background: var(--tan); }
   .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
   .btn { display: inline-block; font-family: var(--display); font-weight: 800; font-size: 1.15rem; padding: 0.8rem 1.4rem; border-radius: 999px; text-decoration: none; border: 3px solid var(--ink); }
-  .btn.primary { background: var(--pink); color: #fff; border-color: var(--pink); box-shadow: 4px 4px 0 var(--ink); }
-  .btn.primary:hover { background: var(--pink-dark); border-color: var(--pink-dark); color: #fff; }
+  .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); box-shadow: 4px 4px 0 var(--walnut); }
+  .btn.primary:hover { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; }
   .btn.plain { background: transparent; color: var(--ink); }
   .btn.plain:hover { background: var(--card); }
   .note { font-size: 0.95rem; color: var(--ink-soft); margin-top: 0.9rem; }
@@ -74,9 +76,9 @@
   #view-plain:checked ~ .switch label[for="view-plain"],
   #view-styled:checked ~ .switch label[for="view-styled"] { background: var(--ink); color: #fff; }
   #view-plain:focus-visible ~ .switch label[for="view-plain"],
-  #view-styled:focus-visible ~ .switch label[for="view-styled"] { outline: 3px solid var(--pink); outline-offset: 2px; }
-  .reader { width: min(100%, 22rem); background: #2E2A5C; border-radius: 1.6rem; padding: 1.1rem 1.1rem 2.6rem; box-shadow: 8px 8px 0 var(--pink); position: relative; }
-  .reader::after { content: ""; position: absolute; left: 50%; bottom: 0.95rem; width: 2.6rem; height: 0.35rem; margin-left: -1.3rem; border-radius: 1rem; background: #4C478A; }
+  #view-styled:focus-visible ~ .switch label[for="view-styled"] { outline: 3px solid var(--blue); outline-offset: 2px; }
+  .reader { width: min(100%, 22rem); background: var(--walnut); border-radius: 1.6rem; padding: 1.1rem 1.1rem 2.6rem; box-shadow: 8px 8px 0 var(--blue); position: relative; }
+  .reader::after { content: ""; position: absolute; left: 50%; bottom: 0.95rem; width: 2.6rem; height: 0.35rem; margin-left: -1.3rem; border-radius: 1rem; background: #7A5A44; }
   .screen { background: var(--eink); color: var(--eink-ink); border-radius: 0.5rem; padding: 1.1rem 1rem; min-height: 25rem; font-family: Georgia, "Times New Roman", serif; font-size: 0.98rem; line-height: 1.5; }
   .screen .chap { font-family: Georgia, serif; font-size: 0.8rem; color: #6B6B6B; margin: 0 0 0.8rem; }
   .screen p { margin: 0 0 0.6rem; }
@@ -102,38 +104,38 @@
   h3 { font-size: 1.35rem; font-weight: 800; margin-bottom: 0.35rem; }
   .steps { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; counter-reset: step; }
   .steps li { counter-increment: step; position: relative; padding-top: 3.6rem; }
-  .steps li::before { content: counter(step); position: absolute; top: 0; left: 0; width: 2.8rem; height: 2.8rem; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 1.5rem; background: var(--sun); color: var(--ink); border-radius: 50%; border: 3px solid var(--ink); }
+  .steps li::before { content: counter(step); position: absolute; top: 0; left: 0; width: 2.8rem; height: 2.8rem; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 1.5rem; background: var(--tan); color: var(--ink); border-radius: 50%; border: 3px solid var(--ink); }
   .steps p { margin: 0; color: var(--ink-soft); }
   kbd { font-family: var(--body); font-size: 0.9em; background: var(--card); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 0 0.35em; }
 
   .gets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.75rem 3rem; margin: 2rem 0 0; }
-  .gets div { border-left: 6px solid var(--pink); padding-left: 1rem; }
+  .gets div { border-left: 6px solid var(--brown); padding-left: 1rem; }
   .gets dt { font-family: var(--display); font-weight: 800; font-size: 1.25rem; }
   .gets dd { margin: 0.2rem 0 0; color: var(--ink-soft); }
 
   .gentle { display: grid; grid-template-columns: auto 1fr; gap: 2rem; align-items: start; background: var(--card); border: 3px solid var(--ink); border-radius: 1.5rem; padding: 2rem; }
-  .sticker { width: 7rem; height: 7rem; border-radius: 50%; background: var(--sun); border: 3px solid var(--ink); display: grid; place-items: center; text-align: center; font-family: var(--display); font-weight: 800; font-size: 1rem; line-height: 1.1; transform: rotate(-8deg); }
+  .sticker { width: 7rem; height: 7rem; border-radius: 50%; background: var(--tan); border: 3px solid var(--ink); display: grid; place-items: center; text-align: center; font-family: var(--display); font-weight: 800; font-size: 1rem; line-height: 1.1; transform: rotate(-8deg); }
   .gentle h2 { margin-bottom: 0.6rem; }
   .gentle p { margin: 0 0 0.75rem; }
 
   .choices { margin: 1.5rem 0 0; padding-left: 1.2rem; }
   .choices li { margin-bottom: 0.5rem; }
-  .choices li::marker { color: var(--pink); }
+  .choices li::marker { color: var(--brown); }
 
   details { border-bottom: 2px dashed var(--line); padding: 1rem 0; }
   details:first-of-type { border-top: 2px dashed var(--line); }
   summary { cursor: pointer; font-family: var(--display); font-weight: 800; font-size: 1.25rem; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
   summary::-webkit-details-marker { display: none; }
-  summary::after { content: "+"; color: var(--pink); font-size: 1.6rem; line-height: 1; }
+  summary::after { content: "+"; color: var(--brown); font-size: 1.6rem; line-height: 1; }
   details[open] summary::after { content: "–"; }
   details p { margin: 0.6rem 0 0; color: var(--ink-soft); }
 
   .start ol { padding-left: 1.3rem; }
   .start li { margin-bottom: 0.4rem; }
 
-  footer { background: var(--ink); color: #E9E5FF; padding: 3rem 0; margin-top: 2rem; font-size: 1rem; }
+  footer { background: var(--ink); color: #DCE6F5; padding: 3rem 0; margin-top: 2rem; font-size: 1rem; }
   footer a { color: #fff; }
-  footer a:hover { color: var(--sun); }
+  footer a:hover { color: var(--tan); }
   .foot { display: grid; grid-template-columns: 1.2fr 1fr; gap: 2rem; }
   .kudos { font-family: var(--display); font-weight: 800; font-size: 1.5rem; margin: 0 0 0.5rem; }
   footer p { margin: 0 0 0.6rem; }
