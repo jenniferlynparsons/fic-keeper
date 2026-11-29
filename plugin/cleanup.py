@@ -31,6 +31,7 @@ import re
 import time
 import urllib.parse
 import zipfile
+from collections import Counter
 
 try:  # inside calibre
     from calibre_plugins.ao3_workskin import ao3_epub as core
@@ -103,15 +104,7 @@ def _spine_docs(zf, limit=5):
     """The first few content documents in reading order, and the OPF text."""
     opf_path = core.find_opf(zf)
     opf = zf.read(opf_path).decode("utf-8", errors="replace")
-    opf_dir = posixpath.dirname(opf_path)
-    hrefs = {}
-    for item in re.findall(r"<item\b[^>]*>", opf, re.I):
-        i = re.search(r'\bid\s*=\s*"([^"]+)"', item)
-        h = re.search(r'\bhref\s*=\s*"([^"]+)"', item)
-        mt = re.search(r'media-type\s*=\s*"([^"]+)"', item)
-        if i and h and mt and mt.group(1) in ("application/xhtml+xml", "text/html"):
-            hrefs[i.group(1)] = posixpath.normpath(
-                posixpath.join(opf_dir, urllib.parse.unquote(h.group(1))))
+    hrefs = core.xhtml_items(opf, posixpath.dirname(opf_path))
     order = [hrefs[i] for i in re.findall(r'<itemref\b[^>]*\bidref\s*=\s*"([^"]+)"', opf)
              if i in hrefs] or list(hrefs.values())
     names = set(zf.namelist())
@@ -189,11 +182,9 @@ def _preface_metadata(parts, page_title):
     for p in parts:
         pre.extend(list(p))
     m = core.parse_metadata(root, page_title)
-    series = None
-    if m.get("series"):
-        hit = re.search(r"Part (\d+) of (.+?)(?:\s+Part \d+ of|$)", m["series"])
-        if hit:
-            series = (hit.group(2).strip(), float(hit.group(1)))
+    series = core.parse_series(m.get("series"))
+    if series:
+        series = (series[0], float(series[1]))
     return {"title": m.get("title"), "tags": m.get("tags") or [], "summary": m.get("summary"),
             "series": series, "publisher": "Archive of Our Own"}
 
@@ -559,9 +550,7 @@ def plan_cleanup(books, link_map):
 
 
 def summarize(rows):
-    counts = {}
-    for r in rows:
-        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    counts = Counter(r["status"] for r in rows)
     books = {r["book_id"] for r in rows}
     manual = {r["book_id"] for r in rows if r["status"] == "manual"}
     return {"books": len(books), "counts": counts, "manual_books": len(manual)}
