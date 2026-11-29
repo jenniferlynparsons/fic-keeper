@@ -36,7 +36,7 @@ prefs.defaults["auto_fix_dragged"] = True
 # Where the Save AO3 style bookmarklet's files land (the browser's download folder).
 prefs.defaults["skin_folder"] = os.path.expanduser("~/Downloads")
 
-# The user guide on the web. Set this when the plugin is published.
+# The user guide on the web.
 GUIDE_URL = "https://github.com/jenniferlynparsons/fic-keeper/blob/main/docs/user-guide.md"
 
 # The Calibre rule that shows an ao3: identifier as a link in Book details.
@@ -106,6 +106,43 @@ PASTE_HELP = (
     "On AO3, make sure the creator's style is on. Open the page source "
     "(Ctrl+U on Windows, Cmd+Option+U on a Mac), copy all of it, and paste it here."
 )
+
+
+def _table(parent, columns):
+    """A read-only table that selects whole rows."""
+    table = QTableWidget(0, len(columns), parent)
+    table.setHorizontalHeaderLabels(columns)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.verticalHeader().setVisible(False)
+    return table
+
+
+def _select_book(action, table, row):
+    """Select in the library the book that is in column 0 of this table row."""
+    item = table.item(row, 0)
+    if item is not None:
+        action.gui.library_view.select_rows([item.data(Qt.ItemDataRole.UserRole)])
+
+
+def _paste_status(text):
+    """One line about the pasted page source, for the label under the paste box."""
+    if not text.strip():
+        return "Paste the page source above."
+    try:
+        return f"Found a creator's style with {core.css_from_text(text).count('{')} rules."
+    except core.SkinError as e:
+        return str(e).splitlines()[0]
+
+
+def _replace_epub(db, book_id, path):
+    """Set the book's EPUB to path. The first EPUB it had stays as ORIGINAL_EPUB."""
+    if db.has_format(book_id, "EPUB"):
+        try:
+            db.save_original_format(book_id, "EPUB")
+        except Exception:
+            pass  # an ORIGINAL_EPUB already exists; keep that one
+    db.add_format(book_id, "EPUB", path, replace=True, run_hooks=False)
 
 
 # --------------------------------------------------------------------------
@@ -214,15 +251,7 @@ class SkinDialog(QDialog):
             self.url.setEnabled(self.mode == "fetch")
 
     def check_text(self):
-        text = self.text.toPlainText()
-        if not text.strip():
-            self.status.setText("Paste the page source above.")
-            return
-        try:
-            css = core.css_from_text(text)
-            self.status.setText(f"Found a creator's style with {css.count('{')} rules.")
-        except core.SkinError as e:
-            self.status.setText(str(e).splitlines()[0])
+        self.status.setText(_paste_status(self.text.toPlainText()))
 
     def accept(self):
         if self.mode == "paste":
@@ -324,11 +353,8 @@ class ScanResults(QDialog):
             ignored.setToolTip(", ".join(sorted(common)))
             lay.addWidget(ignored)
 
-        table = QTableWidget(len(results), len(self.COLUMNS), self)
-        table.setHorizontalHeaderLabels(self.COLUMNS)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        table.verticalHeader().setVisible(False)
+        table = _table(self, self.COLUMNS)
+        table.setRowCount(len(results))
         for row, (book_id, title, authors, r) in enumerate(results):
             if r.get("error"):
                 style, notes = "?", f"could not read: {r['error']}"
@@ -355,7 +381,7 @@ class ScanResults(QDialog):
         hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col in range(1, len(self.COLUMNS)):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        table.cellDoubleClicked.connect(self.select_book)
+        table.cellDoubleClicked.connect(lambda row, col: _select_book(action, table, row))
         self.table = table
         lay.addWidget(table, 1)
 
@@ -392,13 +418,8 @@ class ScanResults(QDialog):
         lay.addLayout(row)
 
     def copy_report(self):
-        QApplication.clipboard().setText(getattr(self.action, "_last_report", "") or "")
+        QApplication.clipboard().setText(self.action._last_report)
         self.setWindowTitle("Fic Keeper: books to fix (class report copied)")
-
-    def select_book(self, row, col):
-        item = self.table.item(row, 0)
-        if item is not None:
-            self.action.gui.library_view.select_rows([item.data(Qt.ItemDataRole.UserRole)])
 
 
 # --------------------------------------------------------------------------
@@ -452,12 +473,9 @@ class CleanupDialog(QDialog):
         top.addStretch(1)
         lay.addLayout(top)
 
-        self.table = QTableWidget(0, len(self.COLUMNS), self)
-        self.table.setHorizontalHeaderLabels(self.COLUMNS)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.verticalHeader().setVisible(False)
-        self.table.cellDoubleClicked.connect(self.select_book)
+        self.table = _table(self, self.COLUMNS)
+        self.table.cellDoubleClicked.connect(
+            lambda row, col: _select_book(action, self.table, row))
         hdr = self.table.horizontalHeader()
         for col in range(len(self.COLUMNS)):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeMode.Interactive)
@@ -516,11 +534,6 @@ class CleanupDialog(QDialog):
         self.apply_btn.setText(f"Apply {n} change(s)")
         self.apply_btn.setEnabled(n > 0)
 
-    def select_book(self, row, col):
-        item = self.table.item(row, 0)
-        if item is not None:
-            self.action.gui.library_view.select_rows([item.data(Qt.ItemDataRole.UserRole)])
-
     def apply(self):
         idents, links, meta = cleanup.changes_to_apply(self.rows, self.include_check.isChecked())
         extra = f", and fix the metadata of {len(meta)} dragged-in book(s)" if meta else ""
@@ -570,11 +583,7 @@ class StylesDialog(QDialog):
             "Fic Keeper makes a new EPUB with the creator's style. If a book already has "
             "an EPUB, Calibre keeps the old one as ORIGINAL_EPUB, so you can go back."))
 
-        self.table = QTableWidget(0, 3, self)
-        self.table.setHorizontalHeaderLabels(["Book", "AO3 work", "Creator's style"])
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().setVisible(False)
+        self.table = _table(self, ["Book", "AO3 work", "Creator's style"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.cellDoubleClicked.connect(self.open_row)
         lay.addWidget(self.table, 1)
@@ -694,15 +703,7 @@ class StylesDialog(QDialog):
             self.check_paste()
 
     def check_paste(self):
-        text = self.paste.toPlainText()
-        if not text.strip():
-            self.paste_status.setText("Paste the page source above.")
-            return
-        try:
-            css = core.css_from_text(text)
-            self.paste_status.setText(f"Found a creator's style with {css.count('{')} rules.")
-        except core.SkinError as e:
-            self.paste_status.setText(str(e).splitlines()[0])
+        self.paste_status.setText(_paste_status(self.paste.toPlainText()))
 
     def open_row(self, row, col=0):
         wid = self.rows[row][2]
@@ -820,10 +821,9 @@ class SetupDialog(QDialog):
         self._step(lay, "4. Try Fic Keeper on a copy of your library", False,
                    "Fic Keeper can change many books at one time. Try it on a copy of your "
                    "library first." + COPY_STEPS)
-        if GUIDE_URL:
-            guide = QPushButton("Open the user guide", self)
-            guide.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GUIDE_URL)))
-            lay.addWidget(guide)
+        guide = QPushButton("Open the user guide", self)
+        guide.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(GUIDE_URL)))
+        lay.addWidget(guide)
         lay.addStretch(1)
         return self._scroll(inner)
 
@@ -917,12 +917,8 @@ class UndoDialog(QDialog):
             "dragged-in fic, it saves the old values. Select a fix and click "
             "<b>Undo this fix</b>. Values that you changed since then stay as they are. "
             "(To go back to an older EPUB, use the ORIGINAL_EPUB format in Calibre.)"))
-        self.table = QTableWidget(0, len(self.COLUMNS), self)
-        self.table.setHorizontalHeaderLabels(self.COLUMNS)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table = _table(self, self.COLUMNS)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(self.update_button)
         lay.addWidget(self.table, 1)
@@ -1038,8 +1034,6 @@ class AO3WorkskinAction(InterfaceAction):
         self._scan_info = (0, "")
         self._pending = set()
         self._listening_db = None
-        self._bridge = None
-        self._fix_timer = None
         # calibre keeps only a weak reference to a listener, so hold the bound
         # method here: a temporary one would be discarded at once.
         self._db_callback = self._db_event
@@ -1047,10 +1041,7 @@ class AO3WorkskinAction(InterfaceAction):
         self.menu = QMenu(self.gui)
         self.qaction.setMenu(self.menu)
         self.qaction.triggered.connect(self.style_selected)
-        try:
-            self.menu.setToolTipsVisible(True)  # shows each item's description
-        except Exception:
-            pass
+        self.menu.setToolTipsVisible(True)  # shows each item's description
         m = self.create_menu_action
         m(self.menu, "fic-keeper-styles", "Add creator's styles...", icon="polish.png",
           description="Add the creator's style, web images, and emoji to the selected books.",
@@ -1075,23 +1066,18 @@ class AO3WorkskinAction(InterfaceAction):
         m(self.menu, "fic-keeper-setup", "Setup and settings...", icon="config.png",
           description="Setup steps, the Save AO3 style bookmarklet, and settings.",
           triggered=self.open_setup)
-        if GUIDE_URL:
-            m(self.menu, "fic-keeper-guide", "User guide", icon="help.png",
-              description="Opens the user guide in your browser.",
-              triggered=lambda: QDesktopServices.openUrl(QUrl(GUIDE_URL)))
+        m(self.menu, "fic-keeper-guide", "User guide", icon="help.png",
+          description="Opens the user guide in your browser.",
+          triggered=lambda: QDesktopServices.openUrl(QUrl(GUIDE_URL)))
 
         # Drag-ins: calibre reports new books on a worker thread. Collect them, wait
         # until calibre has finished adding (about 2 seconds of quiet), then fix them.
-        try:
-            self._bridge = _EventBridge()
-            self._bridge.books_added.connect(self._queue_books)
-            self._fix_timer = QTimer()
-            self._fix_timer.setSingleShot(True)
-            self._fix_timer.setInterval(2000)
-            self._fix_timer.timeout.connect(self._fix_pending)
-        except Exception:
-            self._bridge = self._fix_timer = None  # the automatic fix is off; menus still work
-            traceback.print_exc()
+        self._bridge = _EventBridge()
+        self._bridge.books_added.connect(self._queue_books)
+        self._fix_timer = QTimer()
+        self._fix_timer.setSingleShot(True)
+        self._fix_timer.setInterval(2000)
+        self._fix_timer.timeout.connect(self._fix_pending)
 
     def initialization_complete(self):
         """calibre has finished starting and the library is open: start listening."""
@@ -1141,7 +1127,7 @@ class AO3WorkskinAction(InterfaceAction):
     def _listen(self, db):
         self._listen_stop()
         self._listening_db = None
-        if db is None or self._bridge is None:
+        if db is None:
             return
         try:
             db.new_api.add_listener(self._db_callback)
@@ -1176,14 +1162,13 @@ class AO3WorkskinAction(InterfaceAction):
                 return
             ids = event_data if name == "book_created" else (event_data[0],)
             ids = [int(i) for i in (ids if isinstance(ids, (list, tuple, set)) else [ids])]
-            if self._bridge is not None:
-                _log(f"{name} for book {ids}")
-                self._bridge.books_added.emit(ids)
+            _log(f"{name} for book {ids}")
+            self._bridge.books_added.emit(ids)
         except Exception:
             traceback.print_exc()
 
     def _queue_books(self, ids):
-        if prefs["auto_fix_dragged"] and self._fix_timer is not None:
+        if prefs["auto_fix_dragged"]:
             self._pending.update(ids)
             self._fix_timer.start()  # restarts while calibre keeps adding
 
@@ -1411,10 +1396,7 @@ class AO3WorkskinAction(InterfaceAction):
             out = src + ".new.epub"
             if fmt == "ZIP":
                 inner, page = core.html_from_zip(src)
-                m = core.AO3_WORK_RE.search(page)
-                file_url = id_url or (
-                    f"https://archiveofourown.org/works/{m.group(1)}" if m else "")
-                raw = get_raw(file_url)
+                raw = get_raw(id_url or core.work_url(page) or "")
                 css = core.skin_keep_scope(raw) if raw else None
                 r = core.build_epub(
                     src, out, css, page,
@@ -1425,12 +1407,7 @@ class AO3WorkskinAction(InterfaceAction):
                 css = core.clean_css(raw) if raw else None
                 r = core.apply_skin(src, out, css, download_images=download_images,
                                     emoji=emoji)
-            if db.has_format(book_id, "EPUB"):
-                try:
-                    db.save_original_format(book_id, "EPUB")
-                except Exception:
-                    pass  # an ORIGINAL_EPUB already exists; keep that one
-            db.add_format(book_id, "EPUB", out, replace=True, run_hooks=False)
+            _replace_epub(db, book_id, out)
             return r
         finally:
             for p in (src, out):
@@ -1469,8 +1446,7 @@ class AO3WorkskinAction(InterfaceAction):
         if needs_skin:
             if len(needs_skin) == 1:
                 heading = f"Import <b>{os.path.basename(needs_skin[0])}</b>."
-                m = core.AO3_WORK_RE.search(pages[needs_skin[0]])
-                url = f"https://archiveofourown.org/works/{m.group(1)}" if m else ""
+                url = core.work_url(pages[needs_skin[0]]) or ""
             else:
                 heading = f"Import <b>{len(needs_skin)} HTML downloads</b>."
                 url = ""
@@ -1503,9 +1479,7 @@ class AO3WorkskinAction(InterfaceAction):
                     else:
                         if dlg.mode == "fetch" and fetched:
                             time.sleep(5)
-                        m = core.AO3_WORK_RE.search(pages[p])
-                        file_url = f"https://archiveofourown.org/works/{m.group(1)}" if m else ""
-                        raw = dlg.raw_css(file_url)
+                        raw = dlg.raw_css(core.work_url(pages[p]) or "")
                         fetched += dlg.mode == "fetch"
                     css = core.skin_keep_scope(raw) if raw else None
                     out = os.path.join(tdir, os.path.splitext(name)[0] + ".epub")
@@ -1563,12 +1537,7 @@ class AO3WorkskinAction(InterfaceAction):
             try:
                 if choice == "update":
                     target = existing[0]
-                    if db.has_format(target, "EPUB"):
-                        try:
-                            db.save_original_format(target, "EPUB")
-                        except Exception:
-                            pass  # an ORIGINAL_EPUB already exists; keep that one
-                    db.add_format(target, "EPUB", path, replace=True, run_hooks=False)
+                    _replace_epub(db, target, path)
                     updated.append(target)
                 elif choice == "new":
                     with open(path, "rb") as f:
@@ -1683,14 +1652,10 @@ class AO3WorkskinAction(InterfaceAction):
     def show_in_library(self, ids):
         """Show only these books, using a calibre mark (search: marked:ao3style)."""
         db = self.gui.current_db
-        try:
-            marks = {k: v for k, v in dict(db.data.marked_ids).items() if v != MARK_LABEL}
-            marks.update({i: MARK_LABEL for i in ids})
-            db.data.set_marked_ids(marks)
-            self.gui.search.set_search_string(f"marked:{MARK_LABEL}")
-        except Exception:
-            # Older calibre: search by id instead.
-            self.gui.search.set_search_string(" or ".join(f"id:{i}" for i in ids))
+        marks = {k: v for k, v in dict(db.data.marked_ids).items() if v != MARK_LABEL}
+        marks.update({i: MARK_LABEL for i in ids})
+        db.data.set_marked_ids(marks)
+        self.gui.search.set_search_string(f"marked:{MARK_LABEL}")
 
 
     # ---- 4. cleanup: AO3 identifiers and author links (offline) ----------
