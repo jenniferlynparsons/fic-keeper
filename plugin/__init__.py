@@ -22,7 +22,7 @@ class AO3WorkskinPlugin(InterfaceActionBase):
     )
     supported_platforms = ["windows", "osx", "linux"]
     author = "Jennifer Lyn Parsons"
-    version = (0, 10, 0)
+    version = (1, 0, 0)
     minimum_calibre_version = (6, 0, 0)
     actual_plugin = "calibre_plugins.ao3_workskin.ui:AO3WorkskinAction"
 
