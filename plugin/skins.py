@@ -11,10 +11,10 @@ __copyright__ = "2026, Jennifer Lyn Parsons"
 import os
 import re
 import shutil
+from urllib.parse import quote
 
 # Repeat downloads: Firefox "(1)", Chrome and Edge " (1)", others "-1" or " 2".
 FILE_RE = re.compile(r"^ao3-skin-(\d+)(?:\s*\(\d+\)|[-_ ]\d+)?\.css$", re.I)
-STORE_RE = re.compile(r"^(\d+)\.css$")
 
 
 def _looks_like_skin(text):
@@ -87,15 +87,6 @@ class SkinStore:
         text = _read(path)
         return text if _looks_like_skin(text) else None
 
-    def has(self, work_id):
-        return bool(work_id) and os.path.exists(self._store_path(str(work_id)))
-
-    def ids(self):
-        try:
-            return {m.group(1) for m in map(STORE_RE.match, os.listdir(self.store_dir)) if m}
-        except OSError:
-            return set()
-
 
 # ---------------------------------------------------------------------------
 # The Firefox bookmarklet. It reads the style that is already in the open
@@ -147,10 +138,5 @@ BOOKMARKLET_SOURCE = r"""
 
 def bookmarklet():
     """The javascript: URL to paste into a bookmark's URL field."""
-    lines = []
-    for line in BOOKMARKLET_SOURCE.strip().splitlines():
-        line = line.strip()
-        if line:
-            lines.append(line)
-    from urllib.parse import quote
+    lines = [ln.strip() for ln in BOOKMARKLET_SOURCE.splitlines() if ln.strip()]
     return "javascript:" + quote(" ".join(lines), safe="(){}[];:,.!?'=+-*/<>|&^$@~_")

@@ -34,6 +34,8 @@ __license__ = "GPL v3"
 __copyright__ = "2026, Jennifer Lyn Parsons"
 
 import argparse
+import contextlib
+from collections import Counter
 import html
 import math
 import os
@@ -59,6 +61,18 @@ USER_AGENT = (
 AO3_WORK_RE = re.compile(
     r"https?://(?:www\.|secure\.)?(?:archiveofourown\.org|ao3\.org)/works/(\d+)", re.I
 )
+
+
+def work_url(text):
+    """The canonical AO3 work URL for the first work link in text, or None."""
+    m = AO3_WORK_RE.search(text or "")
+    return f"https://archiveofourown.org/works/{m.group(1)}" if m else None
+
+
+def parse_series(text):
+    """'Part 2 of My Series' -> ('My Series', '2'), or None."""
+    m = re.search(r"Part (\d+) of (.+?)(?:\s+Part \d+ of|$)", text or "")
+    return (m.group(2).strip(), m.group(1)) if m else None
 
 
 class SkinError(Exception):
@@ -127,10 +141,9 @@ def find_work_url(epub_path: str) -> str | None:
         for name in names:
             if not re.search(r"\.(opf|x?html?|ncx)$", name, re.I):
                 continue
-            text = zf.read(name).decode("utf-8", errors="replace")
-            m = AO3_WORK_RE.search(text)
-            if m:
-                return f"https://archiveofourown.org/works/{m.group(1)}"
+            url = work_url(zf.read(name).decode("utf-8", errors="replace"))
+            if url:
+                return url
     return None
 
 
@@ -182,54 +195,29 @@ def clean_css(css: str) -> str:
     css = re.sub(r"#workskin\s+(?=[^\s{,>+~])", "", css)
     # Anything left ("#workskin {", "#workskin > p", "#workskin, ...") -> body
     css = re.sub(r"#workskin(?![\w-])", "body", css)
-    return beautify(css)
-
-
-def beautify(css: str) -> str:
-    """Simple formatter, so the file is readable in Calibre's editor."""
-    css = re.sub(r"\s+", " ", css).strip()
-    out, depth, i = [], 0, 0
-    buf = ""
-    in_str = None
-    parens = 0
-    while i < len(css):
-        ch = css[i]
-        if in_str:
-            buf += ch
-            if ch == in_str and css[i - 1] != "\\":
-                in_str = None
-        elif ch in "\"'":
-            in_str = ch
-            buf += ch
-        elif ch in "()":
-            parens += 1 if ch == "(" else -1
-            buf += ch
-        elif parens > 0:
-            buf += ch  # inside url(...) etc.: keep as-is
-        elif ch == "{":
-            out.append("  " * depth + buf.strip() + " {")
-            buf, depth = "", depth + 1
-        elif ch == ";":
-            out.append("  " * depth + buf.strip() + ";")
-            buf = ""
-        elif ch == "}":
-            if buf.strip():
-                out.append("  " * depth + buf.strip() + ";")
-            buf, depth = "", max(depth - 1, 0)
-            out.append("  " * depth + "}")
-            if depth == 0:
-                out.append("")
-        else:
-            buf += ch
-        i += 1
-    if buf.strip():
-        out.append(buf.strip())
-    return "\n".join(out).strip() + "\n"
+    return css.strip() + "\n"
 
 
 # --------------------------------------------------------------------------
 # 3 + 4. Put the CSS in the EPUB and link it from each chapter
 # --------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def atomic_epub(path, compression=zipfile.ZIP_STORED):
+    """Write an EPUB to a temp file next to path, then swap it in. On error, remove it."""
+    fd, tmp = tempfile.mkstemp(suffix=".epub", dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", compression) as z:
+            # The EPUB spec wants "mimetype" first and uncompressed.
+            z.writestr(zipfile.ZipInfo("mimetype"), b"application/epub+zip",
+                       compress_type=zipfile.ZIP_STORED)
+            yield z
+    except BaseException:
+        os.remove(tmp)
+        raise
+    os.replace(tmp, path)
+
 
 def find_opf(zf: zipfile.ZipFile) -> str:
     container = zf.read("META-INF/container.xml").decode("utf-8")
@@ -239,20 +227,22 @@ def find_opf(zf: zipfile.ZipFile) -> str:
     return m.group(1)
 
 
-def xhtml_items(opf: str, opf_dir: str) -> list[str]:
-    """Paths (inside the zip) of every XHTML file in the manifest."""
-    paths = []
+def xhtml_items(opf: str, opf_dir: str) -> dict[str, str]:
+    """{manifest id: path inside the zip} for every XHTML file in the manifest."""
+    paths = {}
     for item in re.findall(r"<item\b[^>]*>", opf, re.I):
+        ident = re.search(r'\bid\s*=\s*"([^"]+)"', item)
         mt = re.search(r'media-type\s*=\s*"([^"]+)"', item)
         href = re.search(r'href\s*=\s*"([^"]+)"', item)
         if mt and href and mt.group(1) in ("application/xhtml+xml", "text/html"):
             rel = urllib.parse.unquote(href.group(1))
-            paths.append(posixpath.normpath(posixpath.join(opf_dir, rel)))
+            path = posixpath.normpath(posixpath.join(opf_dir, rel))
+            paths[ident.group(1) if ident else path] = path
     return paths
 
 
-def add_to_manifest(opf: str, extra_items=()) -> str:
-    items = [] if CSS_ID in opf else [  # the CSS item may be there from an earlier run
+def add_to_manifest(opf: str, extra_items=(), add_css=True) -> str:
+    items = [] if not add_css or CSS_ID in opf else [  # CSS may be there from an earlier run
         f'<item id="{CSS_ID}" href="{CSS_NAME}" media-type="text/css"/>']
     items += [i for i in extra_items if i not in opf]
     if not items:
@@ -262,14 +252,6 @@ def add_to_manifest(opf: str, extra_items=()) -> str:
     if n == 0:
         raise SkinError("Could not find the <manifest> in the OPF file.")
     return new_opf
-
-
-def add_items_only(opf: str, items) -> str:
-    items = [i for i in items if i not in opf]
-    if not items:
-        return opf
-    block = "".join(f"    {i}\n" for i in items) + "  "
-    return re.sub(r"</manifest>", lambda m: block + "</manifest>", opf, count=1, flags=re.I)
 
 
 def link_stylesheet(doc: str, href: str) -> tuple[str, bool]:
@@ -285,7 +267,6 @@ def link_stylesheet(doc: str, href: str) -> tuple[str, bool]:
 # Images: download them (or read them from the ZIP) and pack them in the EPUB
 # --------------------------------------------------------------------------
 
-import socket
 from concurrent.futures import ThreadPoolExecutor
 
 IMAGE_DIR = "ao3_images"
@@ -323,10 +304,10 @@ def describe_error(e):
                 404: "the image is gone (HTTP 404)",
                 410: "the image is gone (HTTP 410)"}.get(e.code, f"HTTP {e.code}")
     if isinstance(e, urllib.error.URLError):
-        if isinstance(e.reason, (socket.timeout, TimeoutError)):
+        if isinstance(e.reason, TimeoutError):
             return "the download timed out"
         return f"could not reach the image host ({e.reason})"
-    if isinstance(e, (socket.timeout, TimeoutError)):
+    if isinstance(e, TimeoutError):
         return "the download timed out"
     return str(e)
 
@@ -493,12 +474,9 @@ class ImageStore:
 # --------------------------------------------------------------------------
 
 TWEMOJI_VERSION = "17.0.2"
-TWEMOJI_BASE = os.environ.get(
-    "AO3_EPUB_EMOJI_BASE",
-    f"https://cdn.jsdelivr.net/gh/jdecked/twemoji@{TWEMOJI_VERSION}/assets/72x72/")
-EMOJI_CACHE = os.environ.get(
-    "AO3_EPUB_EMOJI_CACHE",
-    os.path.join(os.path.expanduser("~"), ".cache", "ao3_epub", f"twemoji-{TWEMOJI_VERSION}"))
+TWEMOJI_BASE = f"https://cdn.jsdelivr.net/gh/jdecked/twemoji@{TWEMOJI_VERSION}/assets/72x72/"
+EMOJI_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "ao3_epub",
+                           f"twemoji-{TWEMOJI_VERSION}")
 EMOJI_DIR = f"{IMAGE_DIR}/emoji"
 EMOJI_STYLE = "height:1em;width:auto;vertical-align:-0.15em;margin:0 0.05em;"
 
@@ -531,12 +509,7 @@ def twemoji_names(seq):
     cps = [f"{ord(c):x}" for c in seq]
     stripped = [c for c in cps if c != "fe0f"]
     rule = cps if "200d" in cps else stripped
-    names = []
-    for cand in (rule, stripped, cps):
-        name = "-".join(cand)
-        if name not in names:
-            names.append(name)
-    return names
+    return list(dict.fromkeys("-".join(c) for c in (rule, stripped, cps)))
 
 
 class EmojiStore:
@@ -609,7 +582,7 @@ class EmojiStore:
                 if e.code == 404:
                     continue  # try the next spelling
                 return None
-            except (urllib.error.URLError, socket.timeout, TimeoutError):
+            except (urllib.error.URLError, TimeoutError):
                 self._offline = True  # stop trying for the rest of this book
                 return None
             except Exception:
@@ -674,12 +647,13 @@ class EmojiStore:
 
 def apply_skin(epub_in: str, epub_out: str, css: str, download_images: bool = True,
                emoji: bool = True) -> dict:
-    with zipfile.ZipFile(epub_in) as zf:
+    # The input closes before atomic_epub swaps the file in (Windows needs this for --in-place).
+    with atomic_epub(epub_out) as out, zipfile.ZipFile(epub_in) as zf:
         opf_path = find_opf(zf)
         opf_dir = posixpath.dirname(opf_path)
         css_path = posixpath.join(opf_dir, CSS_NAME) if opf_dir else CSS_NAME
         opf = zf.read(opf_path).decode("utf-8")
-        chapters = set(xhtml_items(opf, opf_dir))
+        chapters = set(xhtml_items(opf, opf_dir).values())
         img_dir = posixpath.join(opf_dir, IMAGE_DIR) if opf_dir else IMAGE_DIR
         emoji_dir = posixpath.join(opf_dir, EMOJI_DIR) if opf_dir else EMOJI_DIR
         existing = {n[len(img_dir) + 1:]: zf.read(n) for n in zf.namelist()
@@ -715,38 +689,23 @@ def apply_skin(epub_in: str, epub_out: str, css: str, download_images: bool = Tr
                 skipped.append(name)
             docs[name] = doc
         extra = images.manifest_items(f"{IMAGE_DIR}/") + emojis.manifest_items(f"{EMOJI_DIR}/")
-        new_opf = add_to_manifest(opf, extra) if css is not None else add_items_only(opf, extra)
+        new_opf = add_to_manifest(opf, extra, add_css=css is not None)
 
-        tmp_fd, tmp_path = tempfile.mkstemp(suffix=".epub", dir=os.path.dirname(os.path.abspath(epub_out)))
-        os.close(tmp_fd)
-        try:
-            with zipfile.ZipFile(tmp_path, "w") as out:
-                # The EPUB spec wants "mimetype" first and uncompressed.
-                out.writestr(
-                    zipfile.ZipInfo("mimetype"), b"application/epub+zip",
-                    compress_type=zipfile.ZIP_STORED,
-                )
-                for info in zf.infolist():
-                    name = info.filename
-                    if name == "mimetype" or (css is not None and name == css_path):
-                        continue
-                    if name == opf_path:
-                        data = new_opf.encode("utf-8")
-                    elif name in docs:
-                        data = docs[name].encode("utf-8")
-                    else:
-                        data = zf.read(name)
-                    out.writestr(info, data, compress_type=info.compress_type)
-                if css is not None:
-                    out.writestr(css_path, f"{MARKER}\n\n{css}", compress_type=zipfile.ZIP_DEFLATED)
-                images.write_to(out, img_dir)
-                emojis.write_to(out, emoji_dir)
-        except BaseException:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-            raise
-
-    os.replace(tmp_path, epub_out)  # after the original is closed (Windows needs this)
+        for info in zf.infolist():
+            name = info.filename
+            if name == "mimetype" or (css is not None and name == css_path):
+                continue
+            if name == opf_path:
+                data = new_opf.encode("utf-8")
+            elif name in docs:
+                data = docs[name].encode("utf-8")
+            else:
+                data = zf.read(name)
+            out.writestr(info, data, compress_type=info.compress_type)
+        if css is not None:
+            out.writestr(css_path, f"{MARKER}\n\n{css}", compress_type=zipfile.ZIP_DEFLATED)
+        images.write_to(out, img_dir)
+        emojis.write_to(out, emoji_dir)
 
     return {"css_path": css_path, "chapters": len(chapters), "linked": linked,
             "already": already, "skipped": skipped, **images.report(), **emojis.report()}
@@ -909,9 +868,7 @@ def parse_metadata(root, page_title):
     if not meta["authors"]:
         meta["authors"] = ["Anonymous"]
 
-    m = AO3_WORK_RE.search(ET.tostring(scope, encoding="unicode"))
-    if m:
-        meta["url"] = f"https://archiveofourown.org/works/{m.group(1)}"
+    meta["url"] = work_url(ET.tostring(scope, encoding="unicode"))
 
     for dl in scope.iter("dl"):
         kids = list(dl)
@@ -1108,11 +1065,10 @@ def build_epub(html_path, epub_out, skin_css, page=None, local_reader=None,
     if meta["summary"]:
         md.append(f"<dc:description>{escape(meta['summary'])}</dc:description>")
     md += [f"<dc:subject>{escape(t)}</dc:subject>" for t in meta["tags"]]
-    if meta["series"]:
-        s = re.search(r"Part (\d+) of (.+?)(?:\s+Part \d+ of|$)", meta["series"])
-        if s:
-            pos, name = s.group(1), s.group(2).strip()
-            md += [f'<meta property="belongs-to-collection" id="series">{escape(name)}</meta>',
+    series = parse_series(meta["series"])
+    if series:
+        name, pos = series
+        md += [f'<meta property="belongs-to-collection" id="series">{escape(name)}</meta>',
                    '<meta refines="#series" property="collection-type">series</meta>',
                    f'<meta refines="#series" property="group-position">{pos}</meta>',
                    f'<meta name="calibre:series" content={quoteattr(name)}/>',
@@ -1173,27 +1129,17 @@ def build_epub(html_path, epub_out, skin_css, page=None, local_reader=None,
   </rootfiles>
 </container>
 '''
-    tmp_fd, tmp_path = tempfile.mkstemp(suffix=".epub", dir=os.path.dirname(os.path.abspath(epub_out)))
-    os.close(tmp_fd)
-    try:
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr(zipfile.ZipInfo("mimetype"), b"application/epub+zip",
-                       compress_type=zipfile.ZIP_STORED)
-            z.writestr("META-INF/container.xml", container)
-            z.writestr("OEBPS/content.opf", opf)
-            z.writestr("OEBPS/nav.xhtml", nav)
-            z.writestr("OEBPS/toc.ncx", ncx)
-            for name, css in css_files:
-                z.writestr(f"OEBPS/{name}", css)
-            for fname, text in doc_texts:
-                z.writestr(f"OEBPS/{fname}", text)
-            images.write_to(z, f"OEBPS/{IMAGE_DIR}")
-            emojis.write_to(z, f"OEBPS/{EMOJI_DIR}")
-        os.replace(tmp_path, epub_out)
-    except BaseException:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-        raise
+    with atomic_epub(epub_out, zipfile.ZIP_DEFLATED) as z:
+        z.writestr("META-INF/container.xml", container)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/nav.xhtml", nav)
+        z.writestr("OEBPS/toc.ncx", ncx)
+        for name, css in css_files:
+            z.writestr(f"OEBPS/{name}", css)
+        for fname, text in doc_texts:
+            z.writestr(f"OEBPS/{fname}", text)
+        images.write_to(z, f"OEBPS/{IMAGE_DIR}")
+        emojis.write_to(z, f"OEBPS/{EMOJI_DIR}")
 
     return {"title": meta["title"], "authors": meta["authors"], "chapters": len(chapters),
             "tags": len(meta["tags"]), "url": meta["url"], "links_fixed": links_fixed,
@@ -1220,7 +1166,7 @@ def html_from_zip(zip_path):
 
 def skin_keep_scope(css):
     """For EPUBs this script builds: keep #workskin (the text is wrapped in it)."""
-    return beautify(re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.S).strip() + "\n"
 
 
 # --------------------------------------------------------------------------
@@ -1269,7 +1215,7 @@ def inspect_file(path):
             opf_path = find_opf(zf)
             opf_text = zf.read(opf_path).decode("utf-8", errors="replace")
             names = set(zf.namelist())
-            for n in xhtml_items(opf_text, posixpath.dirname(opf_path)):
+            for n in xhtml_items(opf_text, posixpath.dirname(opf_path)).values():
                 if n in names:
                     docs.append(zf.read(n).decode("utf-8", errors="replace"))
             styled = any(n.endswith("/" + CSS_NAME) or n == CSS_NAME for n in names)
@@ -1328,10 +1274,7 @@ def common_classes(results, share=0.15, min_books=8, always_ignore=(), never_ign
     always = {c.lower() for c in always_ignore}
     never = {c.lower() for c in never_ignore}
     ao3 = [r for r in results if r and r.get("ao3") and "all_hints" in r]
-    counts = {}
-    for r in ao3:
-        for c in set(r["all_hints"]):
-            counts[c] = counts.get(c, 0) + 1
+    counts = Counter(c for r in ao3 for c in set(r["all_hints"]))
     cutoff = max(min_books, math.ceil(len(ao3) * share))
     frequent = set() if len(ao3) < min_books else {c for c, n in counts.items() if n >= cutoff}
     ignored = {c for c in counts if (c in frequent or c.lower() in always)
@@ -1509,8 +1452,6 @@ def main(argv=None) -> int:
                 else:
                     with open(path, encoding="utf-8", errors="replace") as f:
                         page = f.read()
-                m = AO3_WORK_RE.search(page)
-                work_url = f"https://archiveofourown.org/works/{m.group(1)}" if m else None
                 if args.no_skin:
                     raw = None
                 else:
@@ -1522,7 +1463,7 @@ def main(argv=None) -> int:
                         except SkinError:
                             pass
                     if raw is None:
-                        raw = raw_skin_from_args(args, work_url)
+                        raw = raw_skin_from_args(args, work_url(page))
                 css = skin_keep_scope(raw) if raw else None
                 if args.show_css and css:
                     print(css)
