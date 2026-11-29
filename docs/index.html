@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fic Keeper: AO3 fics for Calibre</title>
+<meta name="description" content="A free Calibre plugin that keeps your AO3 fics the way their creators made them: with the creator's style, images, and emoji, ready for your e-reader.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1E1B4B;
+    --ink-soft: #4A4680;
+    --paper: #F6F2FF;
+    --card: #FFFFFF;
+    --pink: #E0207F;
+    --pink-dark: #B8146A;
+    --sun: #FFD43B;
+    --line: #DCD3F5;
+    --eink: #F1F0EA;
+    --eink-ink: #2B2B2B;
+    --display: "Bricolage Grotesque", "Trebuchet MS", sans-serif;
+    --body: "Atkinson Hyperlegible", "Segoe UI", Verdana, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 1.125rem;
+    line-height: 1.6;
+  }
+  a { color: var(--pink-dark); text-underline-offset: 0.18em; }
+  a:hover { color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+  .prose { max-width: 38rem; }
+
+  /* top bar */
+  .top { display: flex; align-items: center; justify-content: space-between; padding-top: 1.25rem; padding-bottom: 1.25rem; gap: 1rem; }
+  .mark { font-family: var(--display); font-weight: 800; font-size: 1.4rem; color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
+  .mark span { display: inline-block; background: var(--sun); padding: 0 0.3em; border-radius: 0.3em; transform: rotate(-2deg); margin-left: 0.15em; }
+  .top { flex-wrap: wrap; }
+  .mark, .top nav a { white-space: nowrap; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; font-size: 1rem; }
+  .top nav a { color: var(--ink); }
+
+  /* hero */
+  .hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 3rem; align-items: center; padding-top: 3rem; padding-bottom: 4rem; }
+  h1, h2, h3 { font-family: var(--display); line-height: 1.08; letter-spacing: -0.02em; margin: 0; }
+  h1 { font-size: clamp(2.6rem, 6vw, 4.4rem); font-weight: 800; }
+  .lede { font-size: 1.3rem; color: var(--ink-soft); margin: 1.25rem 0 0; max-width: 32rem; }
+  .tags { margin: 1.5rem 0 0; font-size: 1rem; max-width: 34rem; }
+  .tags dt { font-weight: 700; display: inline; }
+  .tags dd { display: inline; margin: 0; }
+  .tags a { color: var(--ink); text-decoration: none; border-bottom: 2px dotted var(--pink); }
+  .tags a:hover { background: var(--sun); }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+  .btn { display: inline-block; font-family: var(--display); font-weight: 800; font-size: 1.15rem; padding: 0.8rem 1.4rem; border-radius: 999px; text-decoration: none; border: 3px solid var(--ink); }
+  .btn.primary { background: var(--pink); color: #fff; border-color: var(--pink); box-shadow: 4px 4px 0 var(--ink); }
+  .btn.primary:hover { background: var(--pink-dark); border-color: var(--pink-dark); color: #fff; }
+  .btn.plain { background: transparent; color: var(--ink); }
+  .btn.plain:hover { background: var(--card); }
+  .note { font-size: 0.95rem; color: var(--ink-soft); margin-top: 0.9rem; }
+
+  /* the e-reader demo */
+  .reader-col { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+  .view-input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .switch { display: inline-flex; background: var(--card); border: 3px solid var(--ink); border-radius: 999px; padding: 4px; gap: 4px; }
+  .switch label { font-size: 0.95rem; font-weight: 700; color: var(--ink); padding: 0.45rem 0.9rem; border-radius: 999px; cursor: pointer; }
+  #view-plain:checked ~ .switch label[for="view-plain"],
+  #view-styled:checked ~ .switch label[for="view-styled"] { background: var(--ink); color: #fff; }
+  #view-plain:focus-visible ~ .switch label[for="view-plain"],
+  #view-styled:focus-visible ~ .switch label[for="view-styled"] { outline: 3px solid var(--pink); outline-offset: 2px; }
+  .reader { width: min(100%, 22rem); background: #2E2A5C; border-radius: 1.6rem; padding: 1.1rem 1.1rem 2.6rem; box-shadow: 8px 8px 0 var(--pink); position: relative; }
+  .reader::after { content: ""; position: absolute; left: 50%; bottom: 0.95rem; width: 2.6rem; height: 0.35rem; margin-left: -1.3rem; border-radius: 1rem; background: #4C478A; }
+  .screen { background: var(--eink); color: var(--eink-ink); border-radius: 0.5rem; padding: 1.1rem 1rem; min-height: 25rem; font-family: Georgia, "Times New Roman", serif; font-size: 0.98rem; line-height: 1.5; }
+  .screen .chap { font-family: Georgia, serif; font-size: 0.8rem; color: #6B6B6B; margin: 0 0 0.8rem; }
+  .screen p { margin: 0 0 0.6rem; }
+  .screen .box { display: inline-block; width: 0.85em; height: 1em; border: 1.5px solid #555; vertical-align: -0.12em; margin: 0 0.05em; }
+  .chat { display: flex; flex-direction: column; gap: 0.45rem; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 0.92rem; }
+  .chat .who { font-size: 0.72rem; color: #666; margin: 0.3rem 0 -0.2rem; }
+  .chat .who.me { align-self: flex-end; }
+  .bubble { max-width: 78%; padding: 0.45rem 0.75rem; border-radius: 1.1rem; line-height: 1.35; }
+  .bubble.them { background: #DADAD5; align-self: flex-start; border-bottom-left-radius: 0.3rem; }
+  .bubble.me { background: #3A3A3A; color: #fff; align-self: flex-end; border-bottom-right-radius: 0.3rem; }
+  .emoji { filter: grayscale(1); }
+  .plain-text, .caption-plain { display: none; }
+  #view-plain:checked ~ .reader .chat,
+  #view-plain:checked ~ .caption-styled { display: none; }
+  #view-plain:checked ~ .reader .plain-text { display: block; }
+  #view-plain:checked ~ .caption-plain { display: block; }
+  .caption { font-size: 0.95rem; color: var(--ink-soft); text-align: center; max-width: 22rem; margin: 0; min-height: 3em; }
+
+  /* sections */
+  section { padding: 3.5rem 0; }
+  section + section { border-top: 2px dashed var(--line); }
+  h2 { font-size: clamp(2rem, 4vw, 2.8rem); font-weight: 800; margin-bottom: 1rem; }
+  h3 { font-size: 1.35rem; font-weight: 800; margin-bottom: 0.35rem; }
+  .steps { list-style: none; padding: 0; margin: 2rem 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; counter-reset: step; }
+  .steps li { counter-increment: step; position: relative; padding-top: 3.6rem; }
+  .steps li::before { content: counter(step); position: absolute; top: 0; left: 0; width: 2.8rem; height: 2.8rem; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 1.5rem; background: var(--sun); color: var(--ink); border-radius: 50%; border: 3px solid var(--ink); }
+  .steps p { margin: 0; color: var(--ink-soft); }
+  kbd { font-family: var(--body); font-size: 0.9em; background: var(--card); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: 0 0.35em; }
+
+  .gets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.75rem 3rem; margin: 2rem 0 0; }
+  .gets div { border-left: 6px solid var(--pink); padding-left: 1rem; }
+  .gets dt { font-family: var(--display); font-weight: 800; font-size: 1.25rem; }
+  .gets dd { margin: 0.2rem 0 0; color: var(--ink-soft); }
+
+  .gentle { display: grid; grid-template-columns: auto 1fr; gap: 2rem; align-items: start; background: var(--card); border: 3px solid var(--ink); border-radius: 1.5rem; padding: 2rem; }
+  .sticker { width: 7rem; height: 7rem; border-radius: 50%; background: var(--sun); border: 3px solid var(--ink); display: grid; place-items: center; text-align: center; font-family: var(--display); font-weight: 800; font-size: 1rem; line-height: 1.1; transform: rotate(-8deg); }
+  .gentle h2 { margin-bottom: 0.6rem; }
+  .gentle p { margin: 0 0 0.75rem; }
+
+  .choices { margin: 1.5rem 0 0; padding-left: 1.2rem; }
+  .choices li { margin-bottom: 0.5rem; }
+  .choices li::marker { color: var(--pink); }
+
+  details { border-bottom: 2px dashed var(--line); padding: 1rem 0; }
+  details:first-of-type { border-top: 2px dashed var(--line); }
+  summary { cursor: pointer; font-family: var(--display); font-weight: 800; font-size: 1.25rem; list-style: none; display: flex; justify-content: space-between; gap: 1rem; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--pink); font-size: 1.6rem; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details p { margin: 0.6rem 0 0; color: var(--ink-soft); }
+
+  .start ol { padding-left: 1.3rem; }
+  .start li { margin-bottom: 0.4rem; }
+
+  footer { background: var(--ink); color: #E9E5FF; padding: 3rem 0; margin-top: 2rem; font-size: 1rem; }
+  footer a { color: #fff; }
+  footer a:hover { color: var(--sun); }
+  .foot { display: grid; grid-template-columns: 1.2fr 1fr; gap: 2rem; }
+  .kudos { font-family: var(--display); font-weight: 800; font-size: 1.5rem; margin: 0 0 0.5rem; }
+  footer p { margin: 0 0 0.6rem; }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; gap: 2.5rem; padding-top: 1.5rem; }
+    .steps, .gets, .foot { grid-template-columns: 1fr; }
+    .gentle { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="mark" href="#">Fic <span>Keeper</span></a>
+  <nav aria-label="Main">
+    <a href="#how">How it works</a>
+    <a href="https://github.com/jenniferlynparsons/fic-keeper/blob/main/docs/user-guide.md">User guide</a>
+    <a href="https://github.com/jenniferlynparsons/fic-keeper">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Keep your AO3 fics the way they were made.</h1>
+      <p class="lede">Fic Keeper is a free Calibre plugin. It turns AO3 downloads into e-books with the creator's style, the images, and emoji that your e-reader can show.</p>
+      <dl class="tags">
+        <dt>Additional Tags:</dt>
+        <dd><a href="#gets">Creator's Style Intact</a>, <a href="#gets">Emoji Actually Show Up</a>, <a href="#gentle">No Bots Were Harmed</a>, <a href="#gets">Kobo-Friendly</a>, <a href="#gets">Metadata Filled In</a>, <a href="#start">Happy Ending</a></dd>
+      </dl>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/jenniferlynparsons/fic-keeper/releases/latest">Download Fic Keeper</a>
+        <a class="btn plain" href="https://github.com/jenniferlynparsons/fic-keeper/blob/main/docs/user-guide.md">Read the user guide</a>
+      </div>
+      <p class="note">For Calibre 6 or later, on Windows or Mac. Works with any web browser.</p>
+    </div>
+
+    <div class="reader-col">
+      <input class="view-input" type="radio" name="view" id="view-plain">
+      <input class="view-input" type="radio" name="view" id="view-styled" checked>
+      <div class="switch">
+        <label for="view-plain">Plain HTML import</label>
+        <label for="view-styled">With Fic Keeper</label>
+      </div>
+      <figure class="reader" aria-label="An e-reader showing a texting scene from a fic" style="margin:0">
+        <div class="screen">
+          <p class="chap">Chapter 3: Group chat</p>
+          <div class="plain-text">
+            <p>Mara: did you see the score</p>
+            <p>Theo: I was AT the game <span class="box"></span></p>
+            <p>Mara: right. you were. in MY jersey <span class="box"></span></p>
+            <p>Theo: it was cold!!</p>
+            <p>Mara: <span class="box"></span><span class="box"></span><span class="box"></span></p>
+            <p>Theo: ok fine it was a statement</p>
+          </div>
+          <div class="chat">
+            <div class="bubble them">did you see the score</div>
+            <div class="bubble me">I was AT the game <span class="emoji">😭</span></div>
+            <div class="bubble them">right. you were. in MY jersey <span class="emoji">👀</span></div>
+            <div class="bubble me">it was cold!!</div>
+            <div class="bubble them"><span class="emoji">🧣🏒💅</span></div>
+            <div class="bubble me">ok fine it was a statement</div>
+          </div>
+        </div>
+      </figure>
+      <p class="caption caption-styled">With Fic Keeper: the creator's text-message style, and emoji that your e-reader can show.</p>
+      <p class="caption caption-plain">A plain HTML import: no creator's style, and empty boxes where the emoji should be.</p>
+    </div>
+  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <h2>How it works</h2>
+      <div class="prose"><p>After a short setup, a new fic takes three clicks and one drag.</p></div>
+      <ol class="steps">
+        <li>
+          <h3>Save the style</h3>
+          <p>On the AO3 work page, click the <strong>Save AO3 style</strong> bookmark. It saves the creator's style from the page you already have open.</p>
+        </li>
+        <li>
+          <h3>Download the HTML</h3>
+          <p>Use AO3's own Download button, the way you do now.</p>
+        </li>
+        <li>
+          <h3>Drag it into Calibre</h3>
+          <p>A few seconds later, the fic has its title, authors, tags, summary, and a styled EPUB. Send it to your e-reader.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="gets">
+    <div class="wrap">
+      <h2>What you get</h2>
+      <dl class="gets">
+        <div><dt>The creator's style</dt><dd>Text messages, social media posts, letters, and other designs look the way the creator made them.</dd></div>
+        <div><dt>Emoji that show up</dt><dd>Many e-readers, Kobo included, show emoji as empty boxes. Fic Keeper changes each emoji into a small picture.</dd></div>
+        <div><dt>Images in the book</dt><dd>Pictures that a fic links to go inside the EPUB, so they show when you read offline.</dd></div>
+        <div><dt>Book details filled in</dt><dd>Title, authors, tags, summary, and series come from the fic itself, not "Unknown."</dd></div>
+        <div><dt>Links back to AO3</dt><dd>Each book gets its AO3 work ID, and each author gets a link to their AO3 page.</dd></div>
+        <div><dt>A tidy library</dt><dd>Check my library finds older fics that need a style, images, or emoji, and fixes them together.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="gentle">
+    <div class="wrap">
+      <div class="gentle">
+        <div class="sticker" aria-hidden="true">Zero bot<br>traffic</div>
+        <div class="prose">
+          <h2>Gentle on AO3</h2>
+          <p>AO3 limits automated traffic, which is why many download tools stopped working. Fic Keeper sends no requests to AO3. It reads the files you download and the page you have open in your browser.</p>
+          <p>Before it changes your library, it shows you every change. It keeps your old files and saves the old book details, so you can undo a fix.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="choices">
+    <div class="wrap"><div class="prose">
+      <h2>Made for one library. Maybe yours too.</h2>
+      <p>Fic Keeper follows one reader's way of keeping a fanfic library. Some of its choices:</p>
+      <ul class="choices">
+        <li>AO3 work IDs go in Calibre's Ids field as <code>ao3:12345</code>.</li>
+        <li>Authors appear the way the AO3 byline shows them: <em>pseud (username)</em>.</li>
+        <li>Every AO3 tag becomes a Calibre tag on a new fic.</li>
+        <li>Anonymous works get no author link.</li>
+      </ul>
+      <p>If you keep your library another way, read the <a href="https://github.com/jenniferlynparsons/fic-keeper#how-this-plugin-is-opinionated">full list of choices</a> before you fix your whole library. The code is free to change.</p>
+    </div></div>
+  </section>
+
+  <section id="start" class="start">
+    <div class="wrap"><div class="prose">
+      <h2>Get started</h2>
+      <ol>
+        <li><a href="https://github.com/jenniferlynparsons/fic-keeper/releases/latest">Download <code>fic_keeper_plugin.zip</code></a>.</li>
+        <li>In Calibre, open <strong>Preferences → Plugins</strong>, click <strong>Load plugin from file</strong>, and select the zip file.</li>
+        <li>Restart Calibre.</li>
+        <li>In the Fic Keeper menu, click <strong>Setup and settings</strong>. The steps there take about 15 minutes, one time.</li>
+      </ol>
+      <p>The <a href="https://github.com/jenniferlynparsons/fic-keeper/blob/main/docs/user-guide.md">user guide</a> walks through everything, for Windows and Mac. You do not need to know how to code.</p>
+    </div></div>
+  </section>
+
+  <section id="faq">
+    <div class="wrap"><div class="prose">
+      <h2>Questions</h2>
+      <details>
+        <summary>Is it free?</summary>
+        <p>Yes. Fic Keeper is free software under the GPL v3 license.</p>
+      </details>
+      <details>
+        <summary>Does it work with my e-reader?</summary>
+        <p>It makes standard EPUB books, so it works with any e-reader that reads EPUB. It was tested on a Kobo.</p>
+      </details>
+      <details>
+        <summary>Does it download fics for me?</summary>
+        <p>No. You download each fic from AO3 yourself, as HTML. That keeps the traffic on AO3 the same as a person reading. FanFicFare downloads fics for you, and you can keep using it next to Fic Keeper.</p>
+      </details>
+      <details>
+        <summary>What about the fics already in my library?</summary>
+        <p>Select them in Calibre and click Fic Keeper. It adds styles, images, and emoji, and it can fill in AO3 IDs and author links from each book's file.</p>
+      </details>
+      <details>
+        <summary>Can I get help?</summary>
+        <p>Fic Keeper comes as is, and there is no support. The user guide has solutions to the most common problems.</p>
+      </details>
+    </div></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <p class="kudos">Like it? Leave kudos.</p>
+      <p>The GitHub version of kudos is a star. <a href="https://github.com/jenniferlynparsons/fic-keeper">Star Fic Keeper on GitHub</a>.</p>
+    </div>
+    <div>
+      <p>Made by Jennifer Lyn Parsons. Free software under the <a href="https://github.com/jenniferlynparsons/fic-keeper/blob/main/LICENSE">GPL v3</a>.</p>
+      <p>Fic Keeper is a fan project. It is not affiliated with the Archive of Our Own or the Organization for Transformative Works.</p>
+      <p>Emoji pictures in your books come from <a href="https://github.com/jdecked/twemoji">Twemoji</a> (CC-BY 4.0).</p>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
